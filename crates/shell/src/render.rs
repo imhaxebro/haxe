@@ -174,8 +174,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 icon.pin_key = id.into();
                 icon.image = Some(Arc::new(p));
                 st.tray.push(icon);
-                if matches!(i, 0 | 2 | 3) {
-                    st.cfg.bar.toggle_tray_pin(id);
+                if matches!(i, 4 | 5) {
+                    st.cfg.bar.toggle_tray_shown(id);
                 }
             }
             match name {
@@ -467,11 +467,14 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
         }
         match list.first() {
             None => {
+                glass(p, st, rect(0.0, h - layout::STRIP, w, layout::STRIP), 0.0);
                 let all = layout::islands(st, sh, &mut ctx, None);
                 for (i, r) in all {
                     let r = r.offset(0.0, h - ctx.h);
                     let what = What::Island(i);
-                    glass(p, st, r, views::radius(&what, r.h));
+                    if views::bar::is_pill_card(i) {
+                        glass(p, st, r, views::radius(&what, r.h));
+                    }
                     view(p, st, ctx, &what, r);
                 }
             }
@@ -489,7 +492,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk, Island::ShowDesktop];
+    cfg.bar.order = vec![Island::Start, Island::Tools, Island::Apps, Island::Memory, Island::Cpu, Island::Gpu, Island::Tray, Island::Status, Island::ShowDesktop];
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
@@ -613,7 +616,33 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.plans = vec![os::power::Plan { id: 1, name: "Balanced".into(), active: true }, os::power::Plan { id: 2, name: "High performance".into(), active: false }];
     const GB: u64 = 1 << 30;
     let disk = |letter, label: &str, free, total, busy| os::stats::Disk { letter, label: label.into(), free: free * GB, total: total * GB, busy };
-    st.stats = os::stats::Stats { cpu: 0.41, mem_used: 27 * GB, mem_total: 32 * GB, disks: vec![disk('C', "", 296, 953, 0.23), disk('D', "Games", 120, 1862, 0.04)], down: 1.4e6, up: 9.2e4 };
+    st.stats = os::stats::Stats {
+        cpu: 0.41,
+        cpu_info: os::stats::CpuStats {
+            name: "AMD Ryzen 9 7900".into(),
+            freq_mhz: Some(4920),
+            base_mhz: Some(3701),
+            temp: Some(54),
+        },
+        mem_used: 27 * GB,
+        mem_total: 32 * GB,
+        disks: vec![disk('C', "", 296, 953, 0.23), disk('D', "Games", 120, 1862, 0.04)],
+        down: 1.4e6,
+        up: 9.2e4,
+        gpu: os::stats::GpuStats {
+            available: true,
+            name: "AMD Radeon RX 6900 XT".into(),
+            load: 0.34,
+            temp: Some(54),
+            hotspot: Some(63),
+            power_w: Some(118),
+            clock_mhz: Some(1620),
+            fan_pct: Some(32),
+            vram_used: 5 * GB,
+            vram_total: 16 * GB,
+        },
+    };
+    st.gpu = (0..60).map(|i| 0.2 + 0.18 * (i as f32 * 0.3).cos().abs() + if i % 11 == 0 { 0.22 } else { 0.0 }).collect();
     st.cpu = (0..60).map(|i| 0.25 + 0.2 * (i as f32 * 0.35).sin().abs() + if i % 13 == 0 { 0.25 } else { 0.0 }).collect();
     st.traffic = (0..60).map(|i| (6e5 + 5e5 * (i as f32 * 0.3).sin(), 1e5 + 8e4 * (i as f32 * 0.5).cos())).collect();
     st.top = [("explorer", 0.12, 900), ("notepad", 0.06, 420), ("regedit", 0.02, 300), ("write", 0.01, 210), ("hh", 0.01, 120), ("splwow64", 0.0, 80)]

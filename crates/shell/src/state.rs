@@ -108,8 +108,10 @@ pub enum Field {
     WifiPassword,
     Town,
     Github,
+    #[allow(dead_code)]
     Calendar,
     /// A file or address with limits.
+    #[allow(dead_code)]
     Limits,
     Name,
     Font,
@@ -125,6 +127,7 @@ pub enum Slide {
     App(String),
     Seek,
     Tint,
+    BarTransparency,
     IconSize,
 }
 
@@ -141,11 +144,19 @@ pub enum Session {
 pub type Change = Rc<dyn Fn(&mut Config)>;
 
 /// Which programs of Claude tell its limits. Claude Code has to be connected; the app is read as well then.
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Claude {
     Off,
     App,
     Code,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tool {
+    Terminal,
+    TaskManager,
+    Explorer,
 }
 
 /// What happens when something is clicked.
@@ -222,14 +233,18 @@ pub enum Act {
     Url(String),
     Reveal(String),
     Copy(String),
+    #[allow(dead_code)]
     Town(Town),
     Set(Change),
     Autostart(bool),
+    #[allow(dead_code)]
     Claude(Claude),
     /// Ask for a new version now.
+    #[allow(dead_code)]
     LookForUpdate,
     Update,
     ColorPicker,
+    Tool(Tool),
     Quit,
     RestartExplorer,
 }
@@ -385,6 +400,7 @@ pub struct State {
 
     pub stats: os::stats::Stats,
     pub cpu: VecDeque<f32>,
+    pub gpu: VecDeque<f32>,
     pub traffic: VecDeque<(f32, f32)>,
     pub top: Vec<os::stats::Process>,
 
@@ -474,6 +490,7 @@ impl State {
             in_use: Default::default(),
             stats: Default::default(),
             cpu: Default::default(),
+            gpu: Default::default(),
             traffic: Default::default(),
             top: vec![],
             notes: vec![],
@@ -604,15 +621,23 @@ impl State {
             Pill::Toast
         } else if self.code.as_ref().is_some_and(|c| c.until > now) {
             Pill::Code
-        } else if self.timer.is_some() {
+        } else if self.cfg.home.timer && self.timer.is_some() {
             Pill::Timer
-        } else if self.track.as_ref().is_some_and(|t| t.playing) {
+        } else if self.cfg.home.media && self.track.as_ref().is_some_and(|t| t.playing) {
             Pill::Media
-        } else if let Some((start, title)) = self.next_event() {
-            Pill::Next(start, title.into())
+        } else if self.cfg.home.calendar {
+            if let Some((start, title)) = self.next_event() {
+                Pill::Next(start, title.into())
+            } else if !self.busy_agents().is_empty() {
+                Pill::Agents
+            } else if self.cfg.home.media && self.track.is_some() {
+                Pill::Media
+            } else {
+                Pill::Idle
+            }
         } else if !self.busy_agents().is_empty() {
             Pill::Agents
-        } else if self.track.is_some() {
+        } else if self.cfg.home.media && self.track.is_some() {
             Pill::Media
         } else {
             Pill::Idle

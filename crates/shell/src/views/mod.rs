@@ -76,10 +76,11 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
         What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY,
         What::Island(I::Tray) => TRAY | ICONS,
-        What::Island(I::ShowDesktop) => 0,
+        What::Island(I::ShowDesktop | I::Tools) => 0,
+        What::Island(I::Start) => APPS,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
-        What::Island(I::Memory | I::Cpu | I::Disk | I::Network) => STATS,
-        What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
+        What::Island(I::Memory | I::Cpu | I::Gpu | I::Disk | I::Network) => STATS,
+        What::Widget(I::Memory | I::Cpu | I::Gpu | I::Disk | I::Network) => STATS | ICONS,
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
@@ -187,7 +188,7 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
 /// Corner radius of the glass.
 pub fn radius(w: &What, h: f32) -> f32 {
     match w {
-        What::Island(_) => (h / 2.0).min(24.0),
+        What::Island(_) => 8.0f32.min(h / 2.0),
         What::Menu(_) => 18.0,
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,

@@ -260,6 +260,19 @@ impl Glass {
         self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)
     }
 
+    /// Adjust the opacity of the glass chrome (backdrop, tint, shadow, rim) without fading content.
+    pub fn set_shell_opacity(&self, opacity: f32) -> Result<()> {
+        let o = opacity.clamp(0.0, 1.0);
+        self.backdrop.SetOpacity(o)?;
+        self.tint.SetOpacity(o)?;
+        self.shadow.SetOpacity(o * 0.45)?;
+        self.rim.SetOpacity(o)?;
+        if let Some(f) = &*self.frost.borrow() {
+            f.SetOpacity(o)?;
+        }
+        Ok(())
+    }
+
     pub fn resize_overlay(&self, w: f32, h: f32) -> Result<()> {
         let s = Vector2 { X: w, Y: h };
         self.rim.SetSize(s)?;

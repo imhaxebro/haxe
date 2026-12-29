@@ -25,15 +25,19 @@ fn tray_label(st: &State, i: usize) -> String {
 }
 
 pub(super) fn toggle_pin(key: String) -> Act {
-    Act::Set(Rc::new(move |cfg| cfg.bar.toggle_tray_pin(&key)))
+    Act::Set(Rc::new(move |cfg| cfg.bar.toggle_tray_shown(&key)))
 }
 
 pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect) {
+    tray_icon_sized(ui, i, q, 16.0);
+}
+
+pub(super) fn tray_icon_sized(ui: &mut Ui, i: usize, q: Rect, size: f32) {
     let tip = tray_label(ui.st, i);
-    let s = ui.spot(q, &tip, 11.0, Act::Tray(i));
+    let s = ui.spot(q, &tip, 6.0, Act::Tray(i));
     s.alt = Act::TrayMenu(i);
     s.tip = Some(tip);
-    ui.picture(&IconRef::File(format!("tray:{i}")), q.center(16.0, 16.0));
+    ui.picture(&IconRef::File(format!("tray:{i}")), q.center(size, size));
 }
 fn brightness(st: &State, ctx: Ctx) -> Option<&smooth_platform::power::Screen> {
     st.screens.iter().find(|s| s.monitor == ctx.monitor)
@@ -371,7 +375,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 let r = a.cut_top(46.0).inset(0.0, 2.0);
                 let key = st.tray[i].pin_key.clone();
                 let label = tray_label(st, i);
-                let on = st.cfg.bar.tray_pins.contains(&key);
+                let on = st.cfg.bar.tray_shown(&key);
                 ui.p.fill(r, 13.0, c.card);
                 ui.toggle(r, 12.0, 13.0, on, &label, toggle_pin(key));
                 let mut row = r.inset(12.0, 0.0);

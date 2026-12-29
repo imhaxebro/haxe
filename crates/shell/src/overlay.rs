@@ -8,7 +8,7 @@ use crate::views;
 use crate::win;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
-use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
+use smooth_compose::{Backdrop, Bitmap, Gfx, Glass, GlassStyle, Layer, Shape, Thumbs};
 use smooth_core::config::{Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
@@ -49,7 +49,7 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
     if st.cfg.bar.floating_panels {
         None
     } else {
-        panel_owner(w)
+        panel_owner(w).filter(|o| st.cfg.bar.order.contains(o))
     }
 }
 
@@ -138,6 +138,9 @@ pub struct Overlay {
     gfx: Rc<Gfx>,
     _target: DesktopWindowTarget,
     /// The islands, and what opens above them.
+    focus_layer: ContainerVisual,
+    focus_border: Option<Frame>,
+    bar_strip: Glass,
     bars: ContainerVisual,
     panels: ContainerVisual,
     touch: Touch,
@@ -192,10 +195,13 @@ impl Overlay {
         let target = unsafe { c.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(smooth_platform::util::hwnd(show), false)? };
         let root = c.CreateContainerVisual()?;
         target.SetRoot(&root)?;
-        let (bars, panels) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?);
+        let (focus_layer, bars, panels) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?, c.CreateContainerVisual()?);
         let glow = st.pal.accent;
         let touch = Touch::new(gfx, (620.0 * scale, 150.0 * scale), glow.alpha(0.55))?;
+        let bar_strip = Glass::new(gfx, (m.w as f32, m.h as f32))?;
+        root.Children()?.InsertAtTop(&focus_layer)?;
         root.Children()?.InsertAtTop(&touch.visual)?;
+        root.Children()?.InsertAtTop(&bar_strip.root)?;
         root.Children()?.InsertAtTop(&bars)?;
         root.Children()?.InsertAtTop(&panels)?;
         let o = Overlay {
@@ -207,6 +213,9 @@ impl Overlay {
             input_bounds: (0, 0, 1, 1),
             gfx: gfx.clone(),
             _target: target,
+            focus_layer,
+            focus_border: None,
+            bar_strip,
             bars,
             panels,
             touch,
@@ -272,12 +281,67 @@ impl Overlay {
             None => Backdrop::Live,
         };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st))?;
+        self.bar_strip.style(&self.style, &st.pal)?;
+        self.bar_strip.move_to(Shape { rect: self.strip_rect(st), radius: 0.0 }, None)?;
+        let _ = self.bar_strip.show();
+        self.set_bar_opacity(st.cfg.bar.opacity);
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
             s.redo(&cx, &self.style)?;
         }
         self.target = None;
+        if let Some(f) = self.focus_border.take() {
+            let _ = self.focus_layer.Children().and_then(|c| c.Remove(&f.visual));
+        }
         Ok(())
+    }
+
+    fn strip_rect(&self, st: &State) -> Rect {
+        let h = (layout::STRIP * self.scale).round();
+        match st.cfg.bar.edge {
+            Edge::Bottom => rect(-2.0, self.m.h as f32 - h, self.m.w as f32 + 4.0, h + 2.0),
+            Edge::Top => rect(-2.0, -2.0, self.m.w as f32 + 4.0, h + 2.0),
+        }
+    }
+
+    /// Update glass chrome opacity on the full-width taskbar strip behind the islands.
+    pub fn set_bar_opacity(&self, opacity: f32) {
+        let o = opacity.clamp(0.0, 1.0);
+        let _ = self.bar_strip.set_shell_opacity(o);
+        let _ = self.bar_strip.root.SetIsVisible(self.side == Side::Here && o > 0.001);
+    }
+
+    /// Draw a subtle accent outline around the active window on this screen.
+    pub fn set_focus_border(&mut self, st: &State, motion: Motion, active: Option<smooth_platform::wins::ActiveFrame>) {
+        let Some(active) = active.filter(|a| st.cfg.look.focus_border && !a.maximized && !self.kept_off && a.monitor == self.m.id) else {
+            if let Some(f) = &self.focus_border {
+                let _ = f.hide(motion.content_in());
+            }
+            return;
+        };
+        let (mx, my, mw, mh) = (self.m.x as f32, self.m.y as f32, self.m.w as f32, self.m.h as f32);
+        let left = (active.rect.x - mx).clamp(0.0, mw);
+        let top = (active.rect.y - my).clamp(0.0, mh);
+        let right = (active.rect.right() - mx).clamp(0.0, mw);
+        let bottom = (active.rect.bottom() - my).clamp(0.0, mh);
+        if right - left < 40.0 || bottom - top < 40.0 {
+            if let Some(f) = &self.focus_border {
+                let _ = f.hide(motion.content_in());
+            }
+            return;
+        }
+        let r = rect(left, top, right - left, bottom - top).inset(1.0 * self.scale, 1.0 * self.scale);
+        let radius = if active.maximized { 0.0 } else { 8.0 * self.scale };
+        if self.focus_border.is_none() {
+            let line = (2.0 * self.scale).round().max(2.0);
+            if let Ok(f) = Frame::new(&self.gfx, (mw, mh), line, st.pal.accent.alpha(0.85)) {
+                let _ = self.focus_layer.Children().and_then(|c| c.InsertAtTop(&f.visual));
+                self.focus_border = Some(f);
+            }
+        }
+        if let Some(f) = &self.focus_border {
+            let _ = f.go(r, radius, motion.follow(), motion.content_in());
+        }
     }
 
     /// Keep maximised windows off the bar.
@@ -373,9 +437,6 @@ impl Overlay {
                             self.bars.Children()?.InsertAtTop(&c.visual)?;
                         }
                     }
-                    if *i == Island::Apps {
-                        s.page.turn(&cx, panel.as_ref().is_some_and(|p| p.what == What::Start))?;
-                    }
                     self.bar.push((*i, s));
                 }
                 None => {
@@ -414,6 +475,10 @@ impl Overlay {
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
                 What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
+                w if st.cfg.bar.floating_panels && matches!(w, What::Start) => {
+                    let from = places.iter().find(|i| i.0 == Island::Start).or_else(|| places.iter().find(|i| i.0 == Island::Apps)).map_or(p.from, |i| i.1);
+                    layout::popover(st, cx.ctx, from, s)
+                }
                 w if st.cfg.bar.floating_panels && panel_owner(w).is_some() => layout::popover(st, cx.ctx, p.from, s),
                 _ => layout::above(st, cx.ctx, p.from, s, 10.0),
             }
@@ -621,11 +686,21 @@ impl Overlay {
     /// too: the edge is easy to hit, and the pointer is there when it has called the bar. The button for the
     /// desktop has all of its corner.
     fn to_the_edge(&self, st: &State, i: Island, r: Rect) -> Rect {
-        let corner = i == Island::ShowDesktop && r.right() > self.ctx.w - layout::MARGIN - 1.0;
-        let r = if corner { rect(r.x, r.y, self.ctx.w - r.x, r.h) } else { r };
+        let right_corner = i == Island::ShowDesktop && r.right() >= self.ctx.w - layout::MARGIN - 2.0;
+        let left_corner = i == Island::Start && r.x <= layout::MARGIN + 2.0;
+        let corner = right_corner || left_corner;
+        let r = if right_corner {
+            rect(r.x, r.y, self.ctx.w - r.x, r.h)
+        } else if left_corner {
+            rect(0.0, r.y, r.right(), r.h)
+        } else {
+            r
+        };
+        let top_y = if corner { r.y } else { r.cy() };
+        let bot_y = if corner { r.bottom() } else { r.cy() };
         match st.cfg.bar.edge {
-            Edge::Bottom => rect(r.x, r.cy(), r.w, self.ctx.h - r.cy()),
-            Edge::Top => rect(r.x, 0.0, r.w, r.cy()),
+            Edge::Bottom => rect(r.x, top_y, r.w, self.ctx.h - top_y),
+            Edge::Top => rect(r.x, 0.0, r.w, bot_y),
         }
     }
 
@@ -678,7 +753,8 @@ impl Overlay {
             let f = self.surface(s)?;
             let below = || {
                 let What::Island(i) = f.what else { return None };
-                self.to_the_edge(st, i, f.rect).contains(x, y).then(|| ((x - f.rect.x).min(f.rect.w - 1.0), f.rect.h / 2.0))
+                let min_x = if i == Island::Start { 8.0 } else { 0.0 };
+                self.to_the_edge(st, i, f.rect).contains(x, y).then(|| ((x - f.rect.x).clamp(min_x, f.rect.w - 1.0), f.rect.h / 2.0))
             };
             let (lx, ly) = f.local(x, y).or_else(below)?;
             Some((s, f.page.hit(lx, ly)))
@@ -762,6 +838,16 @@ impl Overlay {
             self.alone = alone;
         }
         let time = self.carry(st, motion, from, |i| Some(side.shows(i)).filter(|on| *on != was.shows(i)));
+        let show_strip = side == Side::Here && st.cfg.bar.opacity > 0.001;
+        if show_strip {
+            let _ = self.bar_strip.root.SetIsVisible(true);
+            let _ = smooth_compose::glass::fade(&self.bar_strip.root, None, 1.0, motion.popover(), Duration::ZERO);
+        } else {
+            let _ = smooth_compose::glass::fade(&self.bar_strip.root, None, 0.0, motion.popover(), Duration::ZERO);
+            if motion.popover().is_zero() {
+                let _ = self.bar_strip.root.SetIsVisible(false);
+            }
+        }
         if side == Side::Gone {
             // Gone from the screen altogether, so the system can hand it to the video or the game.
             self.hide_at = Some(Instant::now() + time + Duration::from_millis(60));
@@ -799,7 +885,7 @@ impl Overlay {
     }
     /// An island rises to meet the pointer.
     pub fn lift(&self, st: &State, i: Island, up: bool, motion: Motion) {
-        let Some(s) = self.surface(Slot::Bar(i)).filter(|s| i != Island::Apps && (!up || matches!(s.what, What::Island(_)))) else { return };
+        let Some(s) = self.surface(Slot::Bar(i)).filter(|s| crate::views::bar::is_pill_card(i) && (!up || matches!(s.what, What::Island(_)))) else { return };
         let dy = if st.cfg.bar.edge == Edge::Bottom { -3.0 } else { 3.0 } * self.scale;
         let _ = s.glass.lift(if up && !motion.reduced { dy.round() } else { 0.0 }, motion.follow());
     }
@@ -989,6 +1075,7 @@ mod tests {
     fn floating_panels_leave_their_islands_in_place() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
+        st.cfg.bar.order.insert(1, Island::Pill);
         for floating in [false, true, false] {
             st.cfg.bar.floating_panels = floating;
             for what in [What::Start, What::Home, What::Clips, What::Code, What::Shot, What::Update] {

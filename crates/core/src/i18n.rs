@@ -13,6 +13,15 @@ use std::sync::OnceLock;
 /// What the user's setting says to follow the system.
 pub const AUTO: &str = "auto";
 
+/// Return a localized string for custom offline-fork UI labels without touching upstream locale files.
+pub fn tr_custom(en: &'static str, tr_text: &'static str) -> &'static str {
+    if language_code() == "tr" {
+        tr_text
+    } else {
+        en
+    }
+}
+
 /// The one that is always there, and the one every text falls back to.
 const SOURCE: usize = 0;
 

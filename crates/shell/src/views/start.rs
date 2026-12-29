@@ -41,10 +41,11 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     }
     let pins = pinned(st).len().div_ceil(COLS).clamp(1, 3) as f32;
     let recent = if st.cfg.search.recent { st.recent.len().min(6).div_ceil(2) as f32 } else { 0.0 };
-    // Pins, recent files and the beginning of all apps, so that it is clear there is more below.
-    let apps = if listed(st).is_empty() { 0.0 } else { 34.0 + 2.4 * TILE };
+    // Whole rows for All apps so icons are never cut in half at rest.
+    let app_rows = if ctx.h >= 960.0 { 4.0 } else { 3.0 };
+    let apps = if listed(st).is_empty() { 0.0 } else { 34.0 + app_rows * TILE };
     let list = 30.0 + pins * TILE + if recent > 0.0 { 34.0 + recent * 48.0 } else { 0.0 } + apps;
-    (640.0, (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
+    (680.0f32.min(ctx.w - 24.0), (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min((ctx.h - 96.0).max(400.0)))
 }
 
 pub fn draw(ui: &mut Ui) {
@@ -113,7 +114,9 @@ pub fn body(ui: &mut Ui) {
         }
     }
     if recent(st) > 0 {
-        ui.text(tr("Recent"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
+        let div = a.cut_top(10.0);
+        ui.p.fill(rect(div.x + 6.0, div.cy(), div.w - 12.0, 1.0), 0.5, c.line);
+        ui.text(tr("Recent"), a.cut_top(30.0).inset(6.0, 0.0), 13.0, 600, c.dim);
         for row in st.recent[..recent(st)].chunks(2) {
             for ((name, path), mut r) in row.iter().zip(a.cut_top(48.0).columns(2, 6.0)) {
                 r = r.inset(2.0, 2.0);
@@ -127,7 +130,9 @@ pub fn body(ui: &mut Ui) {
     }
     // The list takes a moment after the start.
     if !listed(st).is_empty() {
-        ui.text(tr("All apps"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
+        let div = a.cut_top(10.0);
+        ui.p.fill(rect(div.x + 6.0, div.cy(), div.w - 12.0, 1.0), 0.5, c.line);
+        ui.text(&format!("{} ({})", tr("All apps"), listed(st).len()), a.cut_top(30.0).inset(6.0, 0.0), 13.0, 600, c.dim);
     }
     for row in listed(st).chunks(COLS) {
         for (app, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {

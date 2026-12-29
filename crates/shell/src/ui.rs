@@ -405,12 +405,20 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
-        // Four drops around a point.
+        // Windows 11 4-pane blue gradient Start logo.
         Drawn::Mark => {
-            for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                let s = r.h * 0.285;
-                let q = rect(r.cx() + if dx < 0.0 { -s - 1.0 } else { 1.0 }, r.cy() + if dy < 0.0 { -s - 1.0 } else { 1.0 }, s, s);
-                p.fill(q, s * 0.38, if dx * dy > 0.0 { c.accent } else { c.accent.mix(c.text, 0.55) });
+            let gap = 1.6;
+            let side = ((r.w.min(r.h) - gap) / 2.0).max(2.0);
+            let x0 = r.cx() - side - gap / 2.0;
+            let y0 = r.cy() - side - gap / 2.0;
+            let panes = [
+                (x0, y0, smooth_core::color::rgb(0x60CDFF)),
+                (x0 + side + gap, y0, smooth_core::color::rgb(0x4CC2FF)),
+                (x0, y0 + side + gap, smooth_core::color::rgb(0x2AAAEF)),
+                (x0 + side + gap, y0 + side + gap, smooth_core::color::rgb(0x0078D4)),
+            ];
+            for (x, y, col) in panes {
+                p.fill(rect(x, y, side, side), 1.4, col);
             }
         }
     }

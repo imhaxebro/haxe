@@ -451,6 +451,40 @@ fn is_shell_overlay(class: &str, exe: &str) -> bool {
         || name.eq_ignore_ascii_case("ShellExperienceHost")
 }
 
+/// Visible frame of the active top-level window for drawing a subtle focus border.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ActiveFrame {
+    pub monitor: isize,
+    pub rect: Rect,
+    pub maximized: bool,
+}
+
+/// Extended DWM frame bounds of `h` when it is an ordinary visible focused window.
+pub fn active_frame(h: isize) -> Option<ActiveFrame> {
+    if h == 0 {
+        return None;
+    }
+    let w = hwnd(h);
+    unsafe {
+        if !IsWindowVisible(w).as_bool() || IsIconic(w).as_bool() || cloaked(w) || fullscreen(h).is_some() || shell_overlay(h) {
+            return None;
+        }
+        if matches!(class(w).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
+            return None;
+        }
+        let mut r = RECT::default();
+        if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as _, size_of::<RECT>() as u32).is_err() {
+            return None;
+        }
+        if r.right - r.left <= 40 || r.bottom - r.top <= 40 {
+            return None;
+        }
+        let maximized = IsZoomed(w).as_bool();
+        let monitor = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST).0 as isize;
+        Some(ActiveFrame { monitor, rect: from(r), maximized })
+    }
+}
+
 /// Whether `h` belongs to a native Windows shell overlay (Start menu, Search, Task View, etc.).
 pub fn shell_overlay(h: isize) -> bool {
     if h == 0 {

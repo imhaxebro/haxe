@@ -483,6 +483,7 @@ pub fn cancel_ime(h: isize) {
 }
 
 /// Whether an instance is running and has come far enough to be spoken to.
+#[allow(dead_code)]
 pub fn there() -> bool {
     unsafe { FindWindowW(HOST, &home()).is_ok() }
 }

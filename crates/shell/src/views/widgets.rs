@@ -27,7 +27,9 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0 + keys).min(max))
         }
         What::Widget(i) => match i {
-            Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
+            Island::Memory => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
+            Island::Cpu => (360.0, PAD * 2.0 + 30.0 + 92.0 + 74.0 + 34.0 + TOP as f32 * 38.0),
+            Island::Gpu => (360.0, PAD * 2.0 + 30.0 + 92.0 + 132.0),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
@@ -76,7 +78,8 @@ pub fn draw(ui: &mut Ui, w: &What) {
             top(ui, a, true);
         }
         Island::Cpu => {
-            title(ui, &mut a, tr("Processor"), "");
+            let cpu = &st.stats.cpu_info;
+            title(ui, &mut a, tr("Processor"), cpu.name.as_str());
             let mut r = a.cut_top(80.0);
             a.cut_top(12.0);
             ui.card(r);
@@ -87,7 +90,77 @@ pub fn draw(ui: &mut Ui, w: &What) {
                 h.insert(0, 0.0);
             }
             ui.p.chart(r, &h, 2.0, load_color(&c, st.stats.cpu), true);
+
+            let row = a.cut_top(62.0).columns(2, 8.0);
+            a.cut_top(12.0);
+            let metric = |ui: &mut Ui, r: Rect, label: &str, val: &str, sub: &str| {
+                ui.card(r);
+                let q = r.inset(12.0, 8.0);
+                ui.text(label, rect(q.x, q.y, q.w, 15.0), 11.5, 400, c.dim);
+                ui.text(val, rect(q.x, q.y + 15.0, q.w, 20.0), 15.0, 600, c.text);
+                if !sub.is_empty() {
+                    ui.text(sub, rect(q.x, q.y + 34.0, q.w, 13.0), 10.5, 400, c.faint);
+                }
+            };
+            let freq_val = cpu.freq_mhz.map_or("—".into(), ghz);
+            let freq_sub = cpu.base_mhz.map_or(String::new(), |b| format!("{} {}", smooth_core::i18n::tr_custom("Base", "Temel"), ghz(b)));
+            metric(ui, row[0], smooth_core::i18n::tr_custom("Frequency", "Frekans"), &freq_val, &freq_sub);
+            let temp_val = cpu.temp.map_or("—".into(), |t| format!("{t}°C"));
+            let temp_sub = if cpu.temp.is_some() { "" } else { smooth_core::i18n::tr_custom("Needs ACPI or HWiNFO", "Sensör erişimi yok") };
+            metric(ui, row[1], smooth_core::i18n::tr_custom("Temperature", "Sıcaklık"), &temp_val, temp_sub);
+
             top(ui, a, false);
+        }
+        Island::Gpu => {
+            let gpu = &st.stats.gpu;
+            let name = if gpu.name.is_empty() { "—" } else { gpu.name.as_str() };
+            title(ui, &mut a, "GPU", name);
+            let mut r = a.cut_top(80.0);
+            a.cut_top(12.0);
+            ui.card(r);
+            r = r.inset(14.0, 12.0);
+            ui.text(&percent(gpu.load), r.cut_left(86.0), 26.0, 600, c.text);
+            let mut h: Vec<f32> = st.gpu.iter().copied().collect();
+            while h.len() < 60 {
+                h.insert(0, 0.0);
+            }
+            ui.p.chart(r, &h, 2.0, load_color(&c, gpu.load), true);
+
+            let row1 = a.cut_top(62.0).columns(2, 8.0);
+            a.cut_top(8.0);
+            let row2 = a.cut_top(62.0).columns(2, 8.0);
+
+            let metric = |ui: &mut Ui, r: Rect, label: &str, val: &str, sub: &str| {
+                ui.card(r);
+                let q = r.inset(12.0, 8.0);
+                ui.text(label, rect(q.x, q.y, q.w, 15.0), 11.5, 400, c.dim);
+                ui.text(val, rect(q.x, q.y + 15.0, q.w, 20.0), 15.0, 600, c.text);
+                if !sub.is_empty() {
+                    ui.text(sub, rect(q.x, q.y + 34.0, q.w, 13.0), 10.5, 400, c.faint);
+                }
+            };
+
+            let temp_val = gpu.temp.map_or("—".to_string(), |t| format!("{t}°C"));
+            let temp_sub = gpu.hotspot.map_or(String::new(), |t| format!("{} {t}°C", smooth_core::i18n::tr_custom("Hotspot", "Bağlantı")));
+            metric(ui, row1[0], smooth_core::i18n::tr_custom("Temperature", "Sıcaklık"), &temp_val, &temp_sub);
+
+            let vr = row1[1];
+            ui.card(vr);
+            let q = vr.inset(12.0, 8.0);
+            ui.text("VRAM", rect(q.x, q.y, q.w, 15.0), 11.5, 400, c.dim);
+            let vram_text = if gpu.vram_total > 0 { format!("{} / {}", bytes(gpu.vram_used), bytes(gpu.vram_total)) } else { "—".into() };
+            ui.text(&vram_text, rect(q.x, q.y + 15.0, q.w, 19.0), 12.5, 600, c.text);
+            let bar = rect(q.x, q.bottom() - 6.0, q.w, 5.0);
+            let ratio = if gpu.vram_total > 0 { gpu.vram_used as f32 / gpu.vram_total as f32 } else { 0.0 };
+            ui.p.fill(bar, 2.5, c.track);
+            ui.p.fill(rect(bar.x, bar.y, (bar.w * ratio).max(if ratio > 0.0 { 5.0 } else { 0.0 }), bar.h), 2.5, load_color(&c, ratio));
+
+            let pwr_val = gpu.power_w.map_or("—".to_string(), |w| format!("{w} W"));
+            metric(ui, row2[0], smooth_core::i18n::tr_custom("Power", "Güç"), &pwr_val, "");
+
+            let clk_val = gpu.clock_mhz.map_or("—".to_string(), |m| format!("{m} MHz"));
+            let fan_sub = gpu.fan_pct.map_or(String::new(), |f| format!("Fan {}", percent(f as f32 / 100.0)));
+            metric(ui, row2[1], smooth_core::i18n::tr_custom("Clock & Fan", "Saat ve Fan"), &clk_val, &fan_sub);
         }
         Island::Network => {
             title(ui, &mut a, tr("Network"), if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name });
@@ -172,6 +245,11 @@ fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {
     q.cut_left(16.0);
     ui.text(&percent(v), rect(q.x, q.cy() - 25.0, q.w, 32.0), 26.0, 600, c.text);
     ui.text(what, rect(q.x, q.cy() + 7.0, q.w, 18.0), 12.5, 400, c.dim);
+}
+
+fn ghz(mhz: u32) -> String {
+    let s = format!("{:.2}", mhz as f32 / 1000.0);
+    format!("{} GHz", if smooth_core::i18n::decimal_comma() { s.replace('.', ",") } else { s })
 }
 
 /// Small loads with a digit after the point, or everything would be 0%.

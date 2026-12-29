@@ -92,11 +92,14 @@ impl Engine {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Island {
+    Start,
     Status,
     Pill,
     Apps,
     Memory,
     Cpu,
+    Gpu,
+    Tools,
     Disk,
     Network,
     Ai,
@@ -109,11 +112,14 @@ pub enum Island {
 
 impl Island {
     pub const ALL: &'static [Island] = &[
+        Island::Start,
         Island::Status,
         Island::Pill,
         Island::Apps,
         Island::Memory,
         Island::Cpu,
+        Island::Gpu,
+        Island::Tools,
         Island::Disk,
         Island::Network,
         Island::Ai,
@@ -123,9 +129,9 @@ impl Island {
         Island::Tray,
         Island::ShowDesktop,
     ];
-    /// The pill and the apps are the bar itself; the rest can be switched off.
+    /// The start, apps and status islands are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
-        matches!(self, Island::Pill | Island::Apps | Island::Status)
+        matches!(self, Island::Start | Island::Apps | Island::Status)
     }
 }
 
@@ -178,6 +184,7 @@ pub struct Look {
     pub speed: MotionSpeed,
     pub marquee: bool,
     pub album_colour: bool,
+    pub focus_border: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -193,6 +200,8 @@ pub struct Bar {
     pub hide: Hide,
     /// Only while the bar never hides.
     pub reserve_space: bool,
+    /// Glass chrome opacity of the bar itself (0.0 transparent – 1.0 normal glass).
+    pub opacity: f32,
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
@@ -206,9 +215,27 @@ pub struct Bar {
     pub start_pins: Option<Vec<String>>,
     /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
+    /// Notification icon identities explicitly hidden from the bar (opt-out model).
+    pub tray_hidden: Vec<String>,
 }
 
 impl Bar {
+    /// Whether a notification icon is shown on the bar (true by default for any new app).
+    pub fn tray_shown(&self, key: &str) -> bool {
+        !self.tray_hidden.iter().any(|k| k == key)
+    }
+    /// Toggle whether a notification icon is shown on the bar.
+    pub fn toggle_tray_shown(&mut self, key: &str) {
+        if self.tray_hidden.iter().any(|k| k == key) {
+            self.tray_hidden.retain(|k| k != key);
+            if !self.order.contains(&Island::Tray) {
+                let at = self.order.iter().position(|i| *i == Island::Status).unwrap_or(self.order.len());
+                self.order.insert(at, Island::Tray);
+            }
+        } else {
+            self.tray_hidden.push(key.to_owned());
+        }
+    }
     pub fn toggle_tray_pin(&mut self, key: &str) {
         if self.tray_pins.iter().any(|k| k == key) {
             self.tray_pins.retain(|k| k != key);
@@ -312,11 +339,11 @@ impl Default for General {
             win_key: true,
             alt_tab: true,
             media_keys: true,
-            clips_key: true,
+            clips_key: false,
             clock: Clock::Auto,
             week_starts_monday: true,
             welcomed: false,
-            updates: true,
+            updates: false,
         }
     }
 }
@@ -332,6 +359,7 @@ impl Default for Look {
             speed: MotionSpeed::Normal,
             marquee: true,
             album_colour: true,
+            focus_border: false,
         }
     }
 }
@@ -340,12 +368,13 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![Start, Tools, Apps, Memory, Cpu, Gpu, Tray, Status, ShowDesktop],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
-            floating_panels: false,
+            floating_panels: true,
             hide: Hide::Never,
             reserve_space: true,
+            opacity: 0.72,
             icon_size: 26.0,
             magnify: true,
             middle_click_closes: false,
@@ -356,6 +385,7 @@ impl Default for Bar {
             icons: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],
+            tray_hidden: vec![],
         }
     }
 }
@@ -376,7 +406,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: true, codes: false, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
     }
 }
 impl Default for Games {
@@ -386,13 +416,13 @@ impl Default for Games {
 }
 impl Default for Feeds {
     fn default() -> Self {
-        Self { github: String::new(), calendars: vec![], clipboard: true }
+        Self { github: String::new(), calendars: vec![], clipboard: false }
     }
 }
 
 impl Default for Ai {
     fn default() -> Self {
-        Self { t3: true, claude: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
+        Self { t3: false, claude: false, codex: false, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: false, accounts: BTreeMap::new() }
     }
 }
 impl Ai {
@@ -450,12 +480,15 @@ impl Config {
         }
         let mut seen = std::collections::HashSet::new();
         self.bar.order.retain(|i| seen.insert(*i));
-        for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
+        self.bar.order.retain(|i| *i != Island::Start);
+        self.bar.order.insert(0, Island::Start);
+        for (must, at) in [(Island::Apps, 1), (Island::Status, usize::MAX)] {
             if !self.bar.order.contains(&must) {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
+        self.bar.opacity = if self.bar.opacity.is_finite() { self.bar.opacity.clamp(0.0, 1.0) } else { 0.72 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
@@ -496,11 +529,24 @@ mod tests {
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
         c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
         c.bar.pins = Some(vec!["a".into()]);
-        assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
-        c.bar.floating_panels = true;
-        assert!(!c.bar.order.contains(&Island::ShowDesktop));
-        c.bar.order.push(Island::ShowDesktop);
+        assert!(Config::parse("[bar]\nall_screens = false").bar.floating_panels);
+        c.bar.floating_panels = false;
+        assert!(!c.bar.order.contains(&Island::Network));
+        c.bar.order.push(Island::Network);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+
+    #[test]
+    fn tray_icons_are_shown_by_default_and_can_be_hidden() {
+        let mut c = Config::parse("[bar]\norder = [\"start\", \"apps\", \"status\"]");
+        assert!(c.bar.tray_shown("app:new:1"));
+        c.bar.toggle_tray_shown("app:new:1");
+        assert!(!c.bar.tray_shown("app:new:1"));
+        let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert!(!saved.bar.tray_shown("app:new:1"));
+        c.bar.toggle_tray_shown("app:new:1");
+        assert!(c.bar.tray_shown("app:new:1"));
+        assert!(c.bar.order.contains(&Island::Tray));
     }
 
     #[test]
@@ -514,9 +560,11 @@ mod tests {
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.tray_pins, ["guid:2222"]);
-        c.bar.order.rotate_left(1);
+        c.bar.order.retain(|i| *i != Island::Tray);
+        c.bar.order.push(Island::Tray);
         c.bar.toggle_tray_pin("guid:2222");
         c.bar.toggle_tray_pin("app:chat:1");
+        assert_eq!(c.bar.order.first(), Some(&Island::Start));
         assert_eq!(c.bar.order.last(), Some(&Island::Tray));
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
     }
@@ -533,9 +581,13 @@ mod tests {
     fn one_bad_value_costs_one_value() {
         let c = Config::parse("[look]\ntint = \"lots\"\nglass = \"solid\"\n[general]\nname = \"Ola\"\nsize = \"gigantic\"\n[bar]\norder = [\"cpu\", \"cpu\"]\n");
         assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.62, "Ola", Size::Normal));
-        for must in [Island::Pill, Island::Apps, Island::Status] {
+        assert_eq!(c.bar.order.first(), Some(&Island::Start));
+        for must in [Island::Start, Island::Apps, Island::Status] {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
+        let legacy = Config::parse("[bar]\norder = [\"apps\", \"tools\", \"status\"]");
+        assert_eq!(legacy.bar.order, vec![Island::Start, Island::Apps, Island::Tools, Island::Status]);
+        assert!(!c.bar.order.contains(&Island::Pill));
         assert_eq!(Config::parse("not toml ["), Config::default());
     }
     #[test]
@@ -554,8 +606,10 @@ mod tests {
     }
     #[test]
     fn values_are_clamped() {
-        let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
-        assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
+        let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[bar]\nopacity = 2.5\n[alerts]\nseconds = 0\n");
+        assert_eq!((c.look.tint, c.look.accent.as_str(), c.bar.opacity, c.alerts.seconds), (0.95, "", 1.0, 2));
+        assert_eq!(Config::parse("[bar]\nopacity = -0.4\n").bar.opacity, 0.0);
+        assert_eq!(Config::default().bar.opacity, 0.72);
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
     }
 }

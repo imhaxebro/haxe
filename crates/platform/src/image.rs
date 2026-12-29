@@ -183,7 +183,27 @@ pub fn from_hicon(icon: HICON) -> Option<Pixels> {
         let mask = from_hbitmap(i.hbmMask);
         let _ = DeleteObject(i.hbmColor.into());
         let _ = DeleteObject(i.hbmMask.into());
-        let mut p = color?;
+        let Some(mut p) = color else {
+            let m = mask?;
+            if m.h < 2 || m.h % 2 != 0 {
+                return None;
+            }
+            let (w, h) = (m.w, m.h / 2);
+            let mut bgra = Vec::with_capacity((w * h * 4) as usize);
+            for y in 0..h {
+                for x in 0..w {
+                    let and = m.bgra[((y * w + x) * 4) as usize];
+                    let xor = m.bgra[(((y + h) * w + x) * 4) as usize];
+                    let px = match (and == 0, xor == 0) {
+                        (true, true) => [0, 0, 0, 255],
+                        (true, false) | (false, false) => [255, 255, 255, 255],
+                        (false, true) => [0, 0, 0, 0],
+                    };
+                    bgra.extend_from_slice(&px);
+                }
+            }
+            return Some(Pixels { w, h, bgra });
+        };
         if p.bgra.as_chunks::<4>().0.iter().all(|q| q[3] == 0) {
             // An old icon without alpha: the mask says what is transparent.
             let m = mask?;

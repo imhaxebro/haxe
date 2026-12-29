@@ -127,7 +127,7 @@ impl Body {
                 let top = (y * k).round();
                 l.visual.SetOffset(Vector3 { X: 0.0, Y: top, Z: 0.0 })?;
                 if self.limit() > 0.0 {
-                    soft_edges(cx.gfx, l, &self.scroller.cast()?, top, self.area.h * k, self.total * k, 26.0 * k)?;
+                    soft_edges(cx.gfx, l, &self.scroller.cast()?, top, self.area.h * k, self.total * k, 14.0 * k)?;
                 }
                 kids.InsertAtBottom(&l.visual)?;
             }
@@ -573,6 +573,7 @@ impl Page {
         Ok(())
     }
     /// The mark lies on its side while Start is open.
+    #[allow(dead_code)]
     pub fn turn(&mut self, cx: &Cx, on: bool) -> Result<()> {
         if std::mem::replace(&mut self.turned, on) == on {
             return Ok(());
@@ -789,6 +790,13 @@ pub struct Surface {
     pub rect: Rect,
 }
 
+fn shell_opacity(what: &What) -> f32 {
+    match what {
+        What::Island(i) if !crate::views::bar::is_pill_card(*i) => 0.0,
+        _ => 1.0,
+    }
+}
+
 impl Surface {
     /// `anchor`: the point that stays while the glass grows.
     pub fn new(cx: &Cx, style: &GlassStyle, overlay: (f32, f32), what: &What, r: Rect, anchor: (f32, f32)) -> Result<Surface> {
@@ -797,6 +805,7 @@ impl Surface {
             glass.over()?;
         }
         glass.style(style, &cx.st.pal)?;
+        glass.set_shell_opacity(shell_opacity(what))?;
         glass.set_anchor(anchor.0, anchor.1)?;
         let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
         s.glass.move_to(s.shape(cx, r), None)?;
@@ -815,6 +824,9 @@ impl Surface {
             change = views::Change::Page;
         }
         self.what = what.clone();
+        if other {
+            self.glass.set_shell_opacity(shell_opacity(what))?;
+        }
         let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
         if change == views::Change::Content {
             // The chrome is painted again where it stands; only the list cross-fades.
@@ -858,6 +870,7 @@ impl Surface {
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
         self.glass.style(style, &cx.st.pal)?;
+        self.glass.set_shell_opacity(shell_opacity(&self.what))?;
         for (p, _) in self.old.drain(..) {
             p.remove(&self.glass);
         }
