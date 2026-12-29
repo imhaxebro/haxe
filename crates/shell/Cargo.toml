@@ -1,6 +1,6 @@
 [package]
 name = "smooth-shell"
-description = "A shell for Windows 11: a floating bar of glass islands and a pill that turns into whatever you need"
+description = "HAXE — 100% offline Windows 11 desktop shell and taskbar"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,7 +8,7 @@ authors.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "smooth"
+name = "haxe"
 path = "src/main.rs"
 
 [dependencies]

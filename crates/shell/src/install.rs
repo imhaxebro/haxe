@@ -20,8 +20,8 @@ type Done = windows::core::Result<()>;
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// Task Manager's switch for it.
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-const REMOVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Smooth";
-const TASK: &str = "Smooth";
+const REMOVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\HAXE";
+const TASK: &str = "HAXE";
 
 fn exe() -> PathBuf {
     std::env::current_exe().unwrap_or_default()
@@ -95,7 +95,7 @@ fn encode_utf16le_bom(s: &str) -> Vec<u8> {
 }
 
 fn create_task(target: &Path) -> Done {
-    let tmp = std::env::temp_dir().join(format!("smooth-task-{}.xml", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("haxe-task-{}.xml", std::process::id()));
     std::fs::write(&tmp, encode_utf16le_bom(&task_xml(target, &current_user()))).map_err(wrong)?;
     let out = Command::new("schtasks.exe").args(["/Create", "/TN", TASK, "/XML"]).arg(&tmp).arg("/F").creation_flags(CREATE_NO_WINDOW.0).output();
     let _ = std::fs::remove_file(&tmp);
@@ -155,10 +155,10 @@ fn folder(var: &str, rest: &str) -> PathBuf {
     PathBuf::from(std::env::var_os(var).unwrap_or_default()).join(rest)
 }
 fn home() -> PathBuf {
-    folder("LOCALAPPDATA", r"Programs\Smooth")
+    folder("LOCALAPPDATA", r"Programs\HAXE")
 }
 fn shortcut() -> PathBuf {
-    folder("APPDATA", r"Microsoft\Windows\Start Menu\Programs\Smooth.lnk")
+    folder("APPDATA", r"Microsoft\Windows\Start Menu\Programs\HAXE.lnk")
 }
 
 /// Ask the running copy to leave, and wait until its file is free.
@@ -170,14 +170,14 @@ fn stop(file: &Path) -> Done {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    Err(wrong(tr("Smooth is still running")))
+    Err(wrong(tr("HAXE is still running")))
 }
 
 /// Copy this program to the user's programs, with a shortcut and an entry in Installed apps.
 pub fn install() -> Done {
     // Shortcuts are written by a COM object.
     unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
-    let (from, to) = (exe(), home().join("smooth.exe"));
+    let (from, to) = (exe(), home().join("haxe.exe"));
     if from != to {
         stop(&to)?;
         std::fs::create_dir_all(home()).map_err(wrong)?;
@@ -212,7 +212,7 @@ pub fn install() -> Done {
 /// After an update: *Installed apps* in Windows should show the version that is there now.
 #[allow(dead_code)]
 pub fn refresh() {
-    let to = home().join("smooth.exe");
+    let to = home().join("haxe.exe");
     if exe() != to || util::reg_text(HKEY_CURRENT_USER, REMOVE, "DisplayVersion").is_none() {
         return;
     }
@@ -224,10 +224,10 @@ pub fn refresh() {
 /// Undo all of it. Settings and lists are deleted only when the user says so.
 pub fn uninstall() -> Done {
     let ask = |text: &str, kind| unsafe { MessageBoxW(None, &HSTRING::from(text), &HSTRING::from(APP), kind | MB_SETFOREGROUND) };
-    if ask(tr("Remove Smooth from this computer?"), MB_YESNO | MB_ICONQUESTION) != IDYES {
+    if ask(tr("Remove HAXE from this computer?"), MB_YESNO | MB_ICONQUESTION) != IDYES {
         return Ok(());
     }
-    let to = home().join("smooth.exe");
+    let to = home().join("haxe.exe");
     call(Call::Quit);
     std::thread::sleep(Duration::from_millis(1500));
     taskbar::restore();
@@ -236,13 +236,13 @@ pub fn uninstall() -> Done {
     crate::update::clean_beside(&to);
     util::reg_delete_tree(HKEY_CURRENT_USER, REMOVE);
     // A folder chosen by a variable may hold more than our files.
-    let ours = std::env::var_os("SMOOTH_HOME").is_none() && util::data_dir().exists();
+    let ours = std::env::var_os("HAXE_HOME").is_none() && std::env::var_os("SMOOTH_HOME").is_none() && util::data_dir().exists();
     if ours && ask(tr("Delete your settings, notes and lists too?"), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES {
         let _ = std::fs::remove_dir_all(util::data_dir());
     } else if ours {
         smooth_core::store::forget(&util::data_dir());
     }
-    ask(tr("Smooth has been removed."), MB_OK | MB_ICONINFORMATION);
+    ask(tr("HAXE has been removed."), MB_OK | MB_ICONINFORMATION);
     if exe() == to {
         // A running program cannot delete itself, so a command does it a moment later:
         // this one file, and its folder if nothing else is in it.
@@ -256,11 +256,11 @@ pub fn uninstall() -> Done {
 }
 
 pub fn failed(e: &Error) {
-    if std::env::var_os("SMOOTH_TEST").is_some() {
+    if std::env::var_os("HAXE_TEST").is_some() || std::env::var_os("SMOOTH_TEST").is_some() {
         return eprintln!("{e}");
     }
     unsafe {
-        MessageBoxW(None, &HSTRING::from(e.message()), w!("Smooth"), MB_OK | MB_ICONERROR);
+        MessageBoxW(None, &HSTRING::from(e.message()), w!("HAXE"), MB_OK | MB_ICONERROR);
     }
 }
 
@@ -289,14 +289,14 @@ mod tests {
 
     #[test]
     fn task_xml_escapes_paths_and_has_no_delay() {
-        let p = Path::new(r"C:\Program Files\A & B\smooth.exe");
+        let p = Path::new(r"C:\Program Files\A & B\haxe.exe");
         let xml = task_xml(p, r"HAXE\USER");
         assert!(xml.contains("<LogonTrigger>"));
         assert!(!xml.contains("<Delay>"));
         assert!(xml.contains("<UserId>HAXE\\USER</UserId>"));
         assert!(xml.contains("<LogonType>InteractiveToken</LogonType>"));
         assert!(xml.contains("<Priority>5</Priority>"));
-        assert!(xml.contains("&quot;C:\\Program Files\\A &amp; B\\smooth.exe&quot;"));
+        assert!(xml.contains("&quot;C:\\Program Files\\A &amp; B\\haxe.exe&quot;"));
         assert!(xml.contains("<WorkingDirectory>C:\\Program Files\\A &amp; B</WorkingDirectory>"));
     }
 }

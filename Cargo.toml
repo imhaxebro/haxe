@@ -7,7 +7,7 @@ version = "0.6.0"
 edition = "2021"
 rust-version = "1.90"
 license = "GPL-3.0-only"
-authors = ["Smooth contributors"]
+authors = ["HAXE"]
 
 [workspace.dependencies]
 smooth-shapes = { path = "crates/shapes" }

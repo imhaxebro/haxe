@@ -40,7 +40,7 @@ mod tests {
 
     #[test]
     fn offline_update_stubs_are_safe() {
-        clean_beside(Path::new(r"C:\NonExistent\smooth.exe"));
+        clean_beside(Path::new(r"C:\NonExistent\haxe.exe"));
         assert!(memory_file().ends_with("update.json"));
     }
 }
